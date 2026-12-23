@@ -174,6 +174,12 @@ func createSession(o CreateOpts) (*Session, error) {
 	if name == "" {
 		name = fmt.Sprintf("%s-%d", o.Tool, time.Now().Unix()%100000)
 	}
+	if !alive(name) {
+		// an agent that exited by itself (Ctrl-C, /exit) still holds its name: file it under DONE
+		if old, _ := getSession(name); old != nil && old.ID == name {
+			killSession(name, false)
+		}
+	}
 	s := &Session{ID: name, Tool: o.Tool, Dir: dir, Group: o.Group, Terminal: o.Terminal, Created: time.Now()}
 
 	err = withState(func(m map[string]*Session) error {

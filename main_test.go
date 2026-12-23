@@ -85,6 +85,15 @@ func TestShellSessionEndToEnd(t *testing.T) {
 	if l, _ := listSessions(""); len(l) != 0 || len(readHistory(5)) != 1 {
 		t.Fatalf("after kill: %d sessions, %d history", len(l), len(readHistory(5)))
 	}
+	// an agent that exited by itself (Ctrl-C) must not block a new one with the same name
+	createSession(CreateOpts{Name: "again", Terminal: true, Dir: t.TempDir()})
+	tmux("kill-session", "-t", "=again")
+	if _, err := createSession(CreateOpts{Name: "again", Terminal: true, Dir: t.TempDir()}); err != nil {
+		t.Fatalf("name of an exited session must be free: %v", err)
+	}
+	if l, _ := listSessions(""); len(l) != 1 || len(readHistory(5)) != 2 {
+		t.Fatalf("after reuse: %d sessions, %d history", len(l), len(readHistory(5)))
+	}
 }
 
 func TestSplitKeysAndClicks(t *testing.T) {
