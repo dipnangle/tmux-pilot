@@ -442,9 +442,15 @@ func completeDir(s string) (string, []string) {
 	return pre, names
 }
 
+// delWord is Alt+Backspace / Ctrl-W: it cuts the last word, or the last part of a path.
+func delWord(s string) string {
+	s = strings.TrimRight(s, " /")
+	return s[:strings.LastIndexAny(s, " /")+1]
+}
+
 // newAgentForm asks for the new agent in raw mode, so Tab can complete the folder.
 func newAgentForm(keys <-chan string) string {
-	fmt.Print("\033[2J\033[H New agent  (Enter = default, Tab = complete folder, Esc = cancel)\r\n")
+	fmt.Print("\033[2J\033[H New agent  (Enter default · Tab folder · Alt+Backspace cut word · Esc cancel)\r\n")
 	cancelled := false
 	ask := func(q, def string, tab bool) string {
 		s, hint := "", ""
@@ -457,8 +463,12 @@ func newAgentForm(keys <-chan string) string {
 				break
 			}
 			hint = ""
+			// Alt+Backspace arrives as Esc then Backspace: it must not count as Esc
+			chunk = strings.NewReplacer("\033\x7f", "\x17", "\033\b", "\x17").Replace(chunk)
 			for _, k := range splitKeys(chunk) {
 				switch {
+				case k == "\x17":
+					s = delWord(s)
 				case k == "\r" || k == "\n":
 					if s = strings.TrimSpace(s); s == "" {
 						s = def

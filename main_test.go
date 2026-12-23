@@ -159,3 +159,23 @@ func TestShowInRightLeavesPaneForExitedSession(t *testing.T) {
 		t.Fatalf("note = %q", note)
 	}
 }
+
+func TestDelWord(t *testing.T) {
+	for in, want := range map[string]string{"fix the cart": "fix the ", "fix the ": "fix ", "/home/me/repo/": "/home/me/", "one": "", "": ""} {
+		if got := delWord(in); got != want {
+			t.Fatalf("delWord(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestClaudeWorkingWhileTyping(t *testing.T) {
+	re := defaultTools["claude"].Working
+	typing := "  ⎿  Running… (13s)\n✢ Pontificating… (14s · ↓ 51 tokens)\n────\n❯ hello there\n────\n  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+	done := "● Yes, both modes are covered.\n✻ Cooked for 3m 42s · done 7:46 PM · 1 shell still running\n────\n❯ put it on\n────\n  ⏵⏵ auto mode on · 1 shell · ↓ to manage\n"
+	if !match(re, typing) {
+		t.Fatal("typing while it works must still be working")
+	}
+	if match(re, done) {
+		t.Fatal("a finished turn must not be working")
+	}
+}

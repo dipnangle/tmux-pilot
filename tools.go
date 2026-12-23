@@ -18,7 +18,8 @@ type Tool struct {
 }
 
 var defaultTools = map[string]Tool{
-	"claude": {Command: "claude", Working: `(?i)esc to interrupt`, Waiting: `Do you want to|❯ 1\. Yes|Enter to confirm|trust this folder`},
+	// claude drops "esc to interrupt" while you type in its box, so the spinner line ("✢ Pondering… (13s") counts too
+	"claude": {Command: "claude", Working: `(?i)esc to interrupt|(?m)^\S \S.{0,60}… \(\d+[ms]`, Waiting: `Do you want to|❯ 1\. Yes|Enter to confirm|trust this folder`},
 	"codex":  {Command: "codex", Working: `(?i)esc to interrupt`, Waiting: `(?i)allow command\?|approve`},
 	"gemini": {Command: "gemini", PromptFlag: "--prompt-interactive", Working: `(?i)esc to cancel`, Waiting: `(?i)allow execution|Waiting for user confirmation`},
 	"agy": {Command: "agy --dangerously-skip-permissions", PromptFlag: "--prompt-interactive",
