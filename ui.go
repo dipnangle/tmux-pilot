@@ -236,11 +236,22 @@ func clip(s string, n int) string {
 	return s
 }
 
-func showInRight(id string) {
+// showInRight shows a session on the right; it returns a note for the sidebar when it cannot.
+func showInRight(id string) string {
+	if !alive(id) {
+		// attaching to a session that is gone would only close the right pane
+		return id + " has exited, x removes it"
+	}
 	// the right pane is pane index 1 (sidebar was split in before it)
 	tmux("set-option", "-t", "="+id, "mouse", "on") // wheel scrolls the agent, clicks reach it
-	uiTmux("respawn-pane", "-k", "-t", "ui:0.1", "env", "-u", "TMUX", "tmux", "-L", socket, "attach", "-t", "="+id)
+	attach := []string{"env", "-u", "TMUX", "tmux", "-L", socket, "attach", "-t", "=" + id}
+	if _, err := uiTmux(append([]string{"respawn-pane", "-k", "-t", "ui:0.1"}, attach...)...); err != nil {
+		// the right pane closes when its attach exits (Ctrl-b d, or the agent died): make it again
+		uiTmux(append([]string{"split-window", "-h", "-t", "ui:0.0"}, attach...)...)
+		uiTmux("resize-pane", "-t", "ui:0.0", "-x", "38")
+	}
 	uiTmux("select-pane", "-t", "ui:0.1")
+	return ""
 }
 
 func runSidebar() error {
@@ -300,13 +311,13 @@ func runSidebar() error {
 					}
 				case "\r", "\n":
 					if sel < len(list) {
-						showInRight(list[sel].ID)
+						msg = showInRight(list[sel].ID)
 					}
 				case "n":
-					stty("sane")
 					fmt.Print("\033[?25h" + mouseOff)
+					uiTmux("resize-pane", "-t", "ui:0.0", "-x", "80") // room to type a path
 					msg = newAgentForm(keys)
-					stty("raw", "-echo")
+					uiTmux("resize-pane", "-t", "ui:0.0", "-x", "38")
 					fmt.Print("\033[?25l" + mouseOn)
 				case "x":
 					if sel < len(list) {
@@ -397,36 +408,102 @@ func drawSidebar(list []Listed, sel, cpu int, msg string) {
 	os.Stdout.WriteString(b.String())
 }
 
+// completeDir is Tab in the form: it extends a typed path to the folders that match it.
+// It returns the longer path and, when several folders still match, their names.
+func completeDir(s string) (string, []string) {
+	if h, _ := os.UserHomeDir(); s == "~" || strings.HasPrefix(s, "~/") {
+		s = h + s[1:]
+	}
+	all, _ := filepath.Glob(s + "*")
+	var dirs []string
+	for _, m := range all {
+		hidden := strings.HasPrefix(filepath.Base(m), ".") && !strings.HasPrefix(filepath.Base(s), ".")
+		if st, err := os.Stat(m); err == nil && st.IsDir() && !hidden {
+			dirs = append(dirs, m)
+		}
+	}
+	if len(dirs) == 0 {
+		return s, nil
+	}
+	if len(dirs) == 1 {
+		return strings.TrimSuffix(dirs[0], "/") + "/", nil
+	}
+	pre := dirs[0]
+	names := make([]string, len(dirs))
+	for i, d := range dirs {
+		for !strings.HasPrefix(d, pre) {
+			pre = pre[:len(pre)-1]
+		}
+		names[i] = filepath.Base(d)
+	}
+	if len(pre) < len(s) { // "dir/" matched "dir" itself: keep what was typed
+		pre = s
+	}
+	return pre, names
+}
+
+// newAgentForm asks for the new agent in raw mode, so Tab can complete the folder.
 func newAgentForm(keys <-chan string) string {
-	fmt.Print("\033[2J\033[H New agent (Enter = default)\r\n\r\n")
-	ask := func(q, def string) string {
-		fmt.Printf(" %s [%s]: ", q, def)
-		s := ""
-		for !strings.HasSuffix(s, "\n") { // a long line arrives in several reads
-			k, ok := <-keys
+	fmt.Print("\033[2J\033[H New agent  (Enter = default, Tab = complete folder, Esc = cancel)\r\n")
+	cancelled := false
+	ask := func(q, def string, tab bool) string {
+		s, hint := "", ""
+		fmt.Print("\r\n\0337") // remember where this question starts, to redraw it whole
+		for !cancelled {
+			fmt.Printf("\0338\033[J\033[38;5;245m%s\033[0m %s [%s]: %s", hint, q, def, s)
+			chunk, ok := <-keys
 			if !ok {
+				cancelled = true
 				break
 			}
-			s += k
+			hint = ""
+			for _, k := range splitKeys(chunk) {
+				switch {
+				case k == "\r" || k == "\n":
+					if s = strings.TrimSpace(s); s == "" {
+						s = def
+					}
+					fmt.Printf("\0338\033[J %s: %s\r\n", q, s)
+					return s
+				case k == "\033" || k == "\x03":
+					cancelled = true
+				case k == "\x7f" || k == "\b":
+					if r := []rune(s); len(r) > 0 {
+						s = string(r[:len(r)-1])
+					}
+				case k == "\t" && tab:
+					if s == "" {
+						s = def
+					}
+					var names []string
+					if s, names = completeDir(s); names != nil {
+						hint = " " + strings.Join(names, "  ") + "\r\n"
+					}
+				case k >= " " && !strings.HasPrefix(k, "\033"):
+					s += k
+				}
+			}
 		}
-		if s = strings.TrimSpace(s); s == "" {
-			return def
-		}
-		return s
+		return ""
 	}
 	wd, _ := os.Getwd()
 	o := CreateOpts{}
-	o.Tool = ask("tool", "claude")
-	o.Dir = ask("repo dir", wd)
-	o.Name = ask("name", "")
-	o.Worktree = strings.HasPrefix(strings.ToLower(ask("own branch? y/n", "n")), "y")
-	o.Prompt = ask("task", "")
+	o.Tool = ask("tool", "claude", false)
+	o.Dir = ask("repo dir", wd, true)
+	o.Name = ask("name", "", false)
+	o.Worktree = strings.HasPrefix(strings.ToLower(ask("own branch? y/n", "n", false)), "y")
+	o.Prompt = ask("task", "", false)
 	fmt.Print("\033[2J")
+	if cancelled {
+		return "cancelled"
+	}
 	s, err := createSession(o)
 	if err != nil {
 		return err.Error()
 	}
-	showInRight(s.ID)
+	if note := showInRight(s.ID); note != "" {
+		return note
+	}
 	return "started " + s.ID
 }
 

@@ -157,6 +157,9 @@ func createSession(o CreateOpts) (*Session, error) {
 	if o.Dir == "" {
 		return nil, errors.New("directory is required")
 	}
+	if h, _ := os.UserHomeDir(); o.Dir == "~" || strings.HasPrefix(o.Dir, "~/") {
+		o.Dir = h + o.Dir[1:] // typed in the UI form or sent over MCP: no shell expands it
+	}
 	dir, err := filepath.Abs(o.Dir)
 	if err != nil {
 		return nil, err

@@ -104,3 +104,49 @@ func TestSplitKeysAndClicks(t *testing.T) {
 		t.Fatalf("sel = %d", sel)
 	}
 }
+
+func TestShowInRightRemakesClosedPane(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("no tmux")
+	}
+	socket, uiSocket = "tmuxpilot-test2", "tmuxpilot-ui-test"
+	t.Cleanup(func() { tmux("kill-server"); uiTmux("kill-server") })
+	if _, err := tmux("new-session", "-d", "-s", "a", "cat"); err != nil {
+		t.Fatal(err)
+	}
+	uiTmux("new-session", "-d", "-s", "ui", "-x", "120", "-y", "30", "cat") // only the sidebar is left
+	showInRight("a")
+	if out, _ := uiTmux("list-panes", "-t", "ui:0"); strings.Count(out, "\n") != 2 {
+		t.Fatalf("right pane not remade:\n%s", out)
+	}
+}
+
+func TestCompleteDir(t *testing.T) {
+	d := t.TempDir()
+	for _, n := range []string{"shop", "shop-api", "docs", ".git"} {
+		os.Mkdir(filepath.Join(d, n), 0o755)
+	}
+	os.WriteFile(filepath.Join(d, "dofile"), nil, 0o644)
+	if got, names := completeDir(d + "/d"); got != d+"/docs/" || names != nil {
+		t.Fatalf("one match: %q %v", got, names)
+	}
+	if got, names := completeDir(d + "/s"); got != d+"/shop" || len(names) != 2 {
+		t.Fatalf("two matches: %q %v", got, names)
+	}
+	if _, names := completeDir(d + "/"); len(names) != 3 {
+		t.Fatalf("hidden folders should be left out: %v", names)
+	}
+	if got, _ := completeDir(d + "/zzz"); got != d+"/zzz" {
+		t.Fatalf("no match must keep the text: %q", got)
+	}
+}
+
+func TestShowInRightLeavesPaneForExitedSession(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("no tmux")
+	}
+	socket = "tmuxpilot-test3"
+	if note := showInRight("gone"); !strings.Contains(note, "exited") {
+		t.Fatalf("note = %q", note)
+	}
+}
