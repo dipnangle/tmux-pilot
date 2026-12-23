@@ -70,6 +70,10 @@ func runUI(focus string) error {
 			}
 		}
 	}
+	if out, _ := uiTmux("list-panes", "-t", "ui:0", "-F", "#{pane_start_command}"); !strings.Contains(out, "sidebar") {
+		// the list is gone (it crashed or was closed): put it back, so the UI is never stuck on one agent
+		uiTmux("split-window", "-hb", "-l", "38", "-t", "ui:0.0", self, "sidebar")
+	}
 	if focus != "" {
 		showInRight(focus)
 	}
@@ -368,6 +372,9 @@ func runSidebar() error {
 
 func drawSidebar(list []Listed, sel, cpu int, msg string) {
 	w, h := termSize()
+	if w < 20 || h < 6 {
+		return // hidden behind a zoomed agent on a narrow screen: the pane is 1 column wide, nothing fits
+	}
 	var b strings.Builder
 	// erase to end of line before the reset, so a row's background fills the full width
 	line := func(s string) { b.WriteString(clipANSI(s, w-1) + "\033[K\033[0m\r\n") }
