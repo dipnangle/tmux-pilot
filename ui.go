@@ -25,8 +25,8 @@ func uiTmux(args ...string) (string, error) {
 }
 
 // fitHook fits the layout to the terminal. Under 90 columns (a phone) there is no room for
-// two sides, so the active one is zoomed to the full screen; otherwise the sidebar is 38 wide.
-const fitHook = `if -F "#{e|<:#{window_width},90}" { if -F "#{window_zoomed_flag}" "" "resize-pane -Z -t ui:0" } { if -F "#{window_zoomed_flag}" { resize-pane -Z -t ui:0 ; resize-pane -t ui:0.0 -x 38 } { resize-pane -t ui:0.0 -x 38 } }`
+// two sides, so one is zoomed to the full screen, the list first; otherwise the sidebar is 38 wide.
+const fitHook = `if -F "#{e|<:#{window_width},90}" { if -F "#{window_zoomed_flag}" "" "select-pane -t ui:0.0 ; resize-pane -Z -t ui:0.0" } { if -F "#{window_zoomed_flag}" { resize-pane -Z -t ui:0 ; resize-pane -t ui:0.0 -x 38 } { resize-pane -t ui:0.0 -x 38 } }`
 
 func uiZoomed() bool {
 	out, _ := uiTmux("display-message", "-p", "-t", "ui:0", "#{window_zoomed_flag}")
@@ -45,7 +45,7 @@ func runUI(focus string) error {
 			{"set", "-g", "mouse", "on"},
 			{"set", "-g", "status-style", "bg=colour235,fg=colour245"},
 			{"set", "-g", "status-left-length", "200"},
-			{"set", "-g", "status-left", "#[bg=colour25,fg=colour255,bold] tmuxpilot #[default] tap here or Alt+← list · Alt+→ agent · click an agent · drag the middle line · Alt+Shift+←/→ move the line"},
+			{"set", "-g", "status-left", "#[bg=colour25,fg=colour255,bold] tmuxpilot #[default] Ctrl+q switch side · tap here = list · Alt+←/→ · click an agent · drag the middle line · Alt+Shift+←/→ move the line"},
 			{"set", "-g", "status-right", ""},
 			{"set", "-g", "window-status-current-format", ""},
 			{"set", "-g", "pane-border-lines", "heavy"},
@@ -55,6 +55,7 @@ func runUI(focus string) error {
 			// -Z keeps the zoom of a narrow screen (see fitHook), so the other side comes up full-screen
 			{"bind", "-n", "M-Left", "select-pane", "-Z", "-t", "ui:0.0"},
 			{"bind", "-n", "M-Right", "select-pane", "-Z", "-t", "ui:0.1"},
+			{"bind", "-n", "C-q", "select-pane", "-Z", "-t", ":.+"}, // one key that every phone keyboard can send
 			{"bind", "-n", "MouseDown1StatusLeft", "select-pane", "-Z", "-t", "ui:0.0"}, // phones: a tap is easier than Alt
 			{"bind", "-n", "MouseDown1Status", "select-pane", "-Z", "-t", "ui:0.0"},
 			{"bind", "-n", "M-S-Left", "resize-pane", "-t", "ui:0.0", "-L", "4"},

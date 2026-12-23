@@ -16,8 +16,8 @@ tasks, wait for them and read their output, all by itself. You watch everything 
 ## Install
 
 ```sh
-go install github.com/dipnangle/tmuxpilot@latest
-# or: git clone ... && cd tmuxpilot && go build -o tmuxpilot . && sudo mv tmuxpilot /usr/local/bin/
+git clone https://github.com/dipnangle/tmux-pilot.git && cd tmux-pilot && go build -o tmuxpilot . && sudo mv tmuxpilot /usr/local/bin/
+# or: go install github.com/dipnangle/tmux-pilot@latest   (this names the binary tmux-pilot: rename it to tmuxpilot)
 ```
 
 Needs Linux or macOS, `tmux` and `git`.
