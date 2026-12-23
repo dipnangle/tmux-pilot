@@ -167,7 +167,11 @@ func printBoard(group string, preview bool) error {
 		if s.Branch != "" {
 			where += " [" + s.Branch + "]"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Tool, s.Status, time.Since(s.Created).Round(time.Minute), s.Group, where)
+		name := s.ID
+		if s.Depth > 0 {
+			name = strings.Repeat("  ", s.Depth-1) + "└ " + s.ID
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, s.Tool, s.Status, time.Since(s.Created).Round(time.Minute), s.Group, where)
 		if preview && s.Status != "exited" {
 			if scr, err := capture(s.ID, 30); err == nil {
 				fmt.Fprintf(w, "  └ %s\t\t\t\t\t\n", lastLine(scr))

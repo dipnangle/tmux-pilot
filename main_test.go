@@ -179,3 +179,14 @@ func TestClaudeWorkingWhileTyping(t *testing.T) {
 		t.Fatal("a finished turn must not be working")
 	}
 }
+
+func TestTreePutsSubAgentsUnderParent(t *testing.T) {
+	all := []*Session{{ID: "a"}, {ID: "b"}, {ID: "a-kid", Parent: "a"}, {ID: "orphan", Parent: "gone"}, {ID: "x", Parent: "y"}, {ID: "y", Parent: "x"}}
+	got := ""
+	for _, l := range tree(all) {
+		got += l.ID + ":" + string(rune('0'+l.Depth)) + " "
+	}
+	if got != "a:0 a-kid:1 b:0 orphan:0 x:0 y:0 " {
+		t.Fatalf("got %q", got)
+	}
+}

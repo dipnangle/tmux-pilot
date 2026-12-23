@@ -26,6 +26,7 @@ type Session struct {
 	RepoDir  string    `json:"repo_dir,omitempty"`
 	Branch   string    `json:"branch,omitempty"`
 	Group    string    `json:"group,omitempty"`
+	Parent   string    `json:"parent,omitempty"` // the agent that started this one (a sub-agent)
 	Terminal bool      `json:"terminal,omitempty"`
 	Created  time.Time `json:"created"`
 }
@@ -180,7 +181,7 @@ func createSession(o CreateOpts) (*Session, error) {
 			killSession(name, false)
 		}
 	}
-	s := &Session{ID: name, Tool: o.Tool, Dir: dir, Group: o.Group, Terminal: o.Terminal, Created: time.Now()}
+	s := &Session{ID: name, Tool: o.Tool, Dir: dir, Group: o.Group, Parent: callerSession(), Terminal: o.Terminal, Created: time.Now()}
 
 	err = withState(func(m map[string]*Session) error {
 		if m[name] != nil || alive(name) {
@@ -388,9 +389,52 @@ func killSession(id string, removeWorktree bool) error {
 	return withState(func(m map[string]*Session) error { delete(m, id); return nil })
 }
 
+// callerSession names the tmuxpilot session this process runs inside, "" if none.
+// An agent that starts another agent (through MCP or the CLI) becomes its parent.
+func callerSession() string {
+	pane := os.Getenv("TMUX_PANE")
+	if pane == "" || !strings.Contains(os.Getenv("TMUX"), "/"+socket+",") {
+		return ""
+	}
+	out, _ := tmux("display-message", "-p", "-t", pane, "#{session_name}")
+	return strings.TrimSpace(out)
+}
+
 type Listed struct {
 	*Session
 	Status string `json:"status"`
+	Depth  int    `json:"-"` // 0 = started by a human, 1 = sub-agent of the row above it, ...
+}
+
+// tree puts each sub-agent right after its parent. all must be sorted already.
+func tree(all []*Session) []Listed {
+	here := map[string]bool{}
+	for _, s := range all {
+		here[s.ID] = true
+	}
+	var out []Listed
+	seen := map[string]bool{}
+	var add func(parent string, depth int)
+	add = func(parent string, depth int) {
+		for _, s := range all {
+			p := s.Parent
+			if !here[p] || p == s.ID {
+				p = "" // parent is gone: show it at the top level
+			}
+			if p == parent && !seen[s.ID] {
+				seen[s.ID] = true
+				out = append(out, Listed{Session: s, Depth: depth})
+				add(s.ID, depth+1)
+			}
+		}
+	}
+	add("", 0)
+	for _, s := range all { // two sessions naming each other as parent: never hide them
+		if !seen[s.ID] {
+			out = append(out, Listed{Session: s})
+		}
+	}
+	return out
 }
 
 func listSessions(group string) ([]Listed, error) {
@@ -404,9 +448,9 @@ func listSessions(group string) ([]Listed, error) {
 		return nil
 	})
 	sort.Slice(all, func(i, j int) bool { return all[i].Created.Before(all[j].Created) })
-	out := make([]Listed, len(all))
-	for i, s := range all {
-		out[i] = Listed{s, status(s)}
+	out := tree(all)
+	for i := range out {
+		out[i].Status = status(out[i].Session)
 	}
 	return out, err
 }

@@ -24,6 +24,15 @@ func uiTmux(args ...string) (string, error) {
 	return string(out), err
 }
 
+// fitHook fits the layout to the terminal. Under 90 columns (a phone) there is no room for
+// two sides, so the active one is zoomed to the full screen; otherwise the sidebar is 38 wide.
+const fitHook = `if -F "#{e|<:#{window_width},90}" { if -F "#{window_zoomed_flag}" "" "resize-pane -Z -t ui:0" } { if -F "#{window_zoomed_flag}" { resize-pane -Z -t ui:0 ; resize-pane -t ui:0.0 -x 38 } { resize-pane -t ui:0.0 -x 38 } }`
+
+func uiZoomed() bool {
+	out, _ := uiTmux("display-message", "-p", "-t", "ui:0", "#{window_zoomed_flag}")
+	return strings.TrimSpace(out) == "1"
+}
+
 func runUI(focus string) error {
 	self, err := os.Executable()
 	if err != nil {
@@ -36,21 +45,23 @@ func runUI(focus string) error {
 			{"set", "-g", "mouse", "on"},
 			{"set", "-g", "status-style", "bg=colour235,fg=colour245"},
 			{"set", "-g", "status-left-length", "200"},
-			{"set", "-g", "status-left", "#[bg=colour25,fg=colour255,bold] tmuxpilot #[default]  click an agent · drag the middle line · Alt+←/→ switch side · Alt+Shift+←/→ move the line"},
+			{"set", "-g", "status-left", "#[bg=colour25,fg=colour255,bold] tmuxpilot #[default] tap here or Alt+← list · Alt+→ agent · click an agent · drag the middle line · Alt+Shift+←/→ move the line"},
 			{"set", "-g", "status-right", ""},
 			{"set", "-g", "window-status-current-format", ""},
 			{"set", "-g", "pane-border-lines", "heavy"},
 			{"set", "-g", "pane-border-style", "fg=colour238"},
 			{"set", "-g", "pane-active-border-style", "fg=colour39"},
 			{"set", "-g", "prefix", "C-a"}, // keep Ctrl-b for the agent's own tmux
-			{"bind", "-n", "M-Left", "select-pane", "-L"},
-			{"bind", "-n", "M-Right", "select-pane", "-R"},
+			// -Z keeps the zoom of a narrow screen (see fitHook), so the other side comes up full-screen
+			{"bind", "-n", "M-Left", "select-pane", "-Z", "-t", "ui:0.0"},
+			{"bind", "-n", "M-Right", "select-pane", "-Z", "-t", "ui:0.1"},
+			{"bind", "-n", "MouseDown1StatusLeft", "select-pane", "-Z", "-t", "ui:0.0"}, // phones: a tap is easier than Alt
+			{"bind", "-n", "MouseDown1Status", "select-pane", "-Z", "-t", "ui:0.0"},
 			{"bind", "-n", "M-S-Left", "resize-pane", "-t", "ui:0.0", "-L", "4"},
 			{"bind", "-n", "M-S-Right", "resize-pane", "-t", "ui:0.0", "-R", "4"},
 			{"split-window", "-hb", "-l", "38", "-t", "ui:0", self, "sidebar"},
-			// keep the sidebar 38 columns wide whatever the terminal size
-			{"set-hook", "-g", "client-attached", "resize-pane -t ui:0.0 -x 38"},
-			{"set-hook", "-g", "client-resized", "resize-pane -t ui:0.0 -x 38"},
+			{"set-hook", "-g", "client-attached", fitHook},
+			{"set-hook", "-g", "window-resized", fitHook},
 		}
 		for _, c := range cmds {
 			if out, err := uiTmux(c...); err != nil {
@@ -247,10 +258,14 @@ func showInRight(id string) string {
 	attach := []string{"env", "-u", "TMUX", "tmux", "-L", socket, "attach", "-t", "=" + id}
 	if _, err := uiTmux(append([]string{"respawn-pane", "-k", "-t", "ui:0.1"}, attach...)...); err != nil {
 		// the right pane closes when its attach exits (Ctrl-b d, or the agent died): make it again
+		zoomed := uiZoomed() // a split undoes the zoom of a narrow screen
 		uiTmux(append([]string{"split-window", "-h", "-t", "ui:0.0"}, attach...)...)
 		uiTmux("resize-pane", "-t", "ui:0.0", "-x", "38")
+		if zoomed {
+			uiTmux("resize-pane", "-Z", "-t", "ui:0.1")
+		}
 	}
-	uiTmux("select-pane", "-t", "ui:0.1")
+	uiTmux("select-pane", "-Z", "-t", "ui:0.1")
 	return ""
 }
 
@@ -315,9 +330,14 @@ func runSidebar() error {
 					}
 				case "n":
 					fmt.Print("\033[?25h" + mouseOff)
-					uiTmux("resize-pane", "-t", "ui:0.0", "-x", "80") // room to type a path
+					wide := !uiZoomed() // zoomed (narrow screen): the list already has the full width
+					if wide {
+						uiTmux("resize-pane", "-t", "ui:0.0", "-x", "80") // room to type a path
+					}
 					msg = newAgentForm(keys)
-					uiTmux("resize-pane", "-t", "ui:0.0", "-x", "38")
+					if wide {
+						uiTmux("resize-pane", "-t", "ui:0.0", "-x", "38")
+					}
 					fmt.Print("\033[?25l" + mouseOn)
 				case "x":
 					if sel < len(list) {
@@ -365,8 +385,12 @@ func drawSidebar(list []Listed, sel, cpu int, msg string) {
 			pre, bg = "\033[48;5;237;38;5;39m▌ ", "\033[48;5;237m"
 		}
 		ic := icons[s.Status]
-		line(fmt.Sprintf("%s\033[38;5;%sm%s \033[1;38;5;255m%-*s\033[22;38;5;%sm %7s", pre, ic[1], ic[0], w-14, clip(s.ID, w-14), ic[1], s.Status))
-		line(bg + "     \033[38;5;245m" + clip(s.Tool+" · "+repo+" · "+time.Since(s.Created).Round(time.Minute).String(), w-6))
+		lead, in := "", 0 // a sub-agent hangs under the agent that started it, dot and all
+		if s.Depth > 0 {
+			lead, in = "\033[38;5;245m"+strings.Repeat("  ", s.Depth)+"└ ", 2*s.Depth+2
+		}
+		line(fmt.Sprintf("%s%s\033[38;5;%sm%s \033[1;38;5;255m%-*s\033[22;38;5;%sm %7s", pre, lead, ic[1], ic[0], w-14-in, clip(s.ID, w-14-in), ic[1], s.Status))
+		line(bg + strings.Repeat(" ", 5+in) + "\033[38;5;245m" + clip(s.Tool+" · "+repo+" · "+time.Since(s.Created).Round(time.Minute).String(), w-6-in))
 		rows += 2
 	}
 	if len(list) == 0 {
@@ -509,7 +533,10 @@ func newAgentForm(keys <-chan string) string {
 	}
 	s, err := createSession(o)
 	if err != nil {
-		return err.Error()
+		// the one-line note under the list is too short for this: say it in full and wait
+		fmt.Printf("\033[H\r\n \033[1;38;5;196mNot started\033[0m\r\n\r\n %s\r\n\r\n \033[38;5;245mPress any key\033[0m ", strings.ReplaceAll(err.Error(), "\n", "\r\n "))
+		<-keys
+		return "not started: " + err.Error()
 	}
 	if note := showInRight(s.ID); note != "" {
 		return note
