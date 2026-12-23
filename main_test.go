@@ -86,3 +86,21 @@ func TestShellSessionEndToEnd(t *testing.T) {
 		t.Fatalf("after kill: %d sessions, %d history", len(l), len(readHistory(5)))
 	}
 }
+
+func TestSplitKeysAndClicks(t *testing.T) {
+	got := splitKeys("\033[A\033[Bj\033[<0;5;6M")
+	if strings.Join(got, "|") != "\033[A|\033[B|j|\033[<0;5;6M" {
+		t.Fatalf("got %q", got)
+	}
+	sel := 0
+	// 3 agents, 40 rows: row 6 is the 2nd agent; row 39 holds the buttons
+	for click, want := range map[string]string{"\033[<0;5;6M": "\r", "\033[<0;5;6m": "", "\033[<0;5;10M": "",
+		"\033[<0;3;39M": "n", "\033[<0;12;39M": "x", "\033[<0;20;39M": "q", "\033[<64;1;1M": "k", "\033[<65;1;1M": "j"} {
+		if got := clickKey(click, 3, 40, &sel); got != want {
+			t.Errorf("%q: got %q want %q", click, got, want)
+		}
+	}
+	if sel != 1 {
+		t.Fatalf("sel = %d", sel)
+	}
+}
