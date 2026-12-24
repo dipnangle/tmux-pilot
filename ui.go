@@ -28,8 +28,9 @@ func uiTmux(args ...string) (string, error) {
 // two sides, so one is zoomed to the full screen, the list first; otherwise the sidebar is 38 wide.
 const fitHook = `if -F "#{e|<:#{window_width},90}" { if -F "#{window_zoomed_flag}" "" "select-pane -t ui:0.0 ; resize-pane -Z -t ui:0.0" } { if -F "#{window_zoomed_flag}" { resize-pane -Z -t ui:0 ; resize-pane -t ui:0.0 -x 38 } { resize-pane -t ui:0.0 -x 38 } }`
 
-func uiZoomed() bool {
-	out, _ := uiTmux("display-message", "-p", "-t", "ui:0", "#{window_zoomed_flag}")
+// uiNarrow asks for the width, not the zoom: tmux drops the zoom whenever a pane closes.
+func uiNarrow() bool {
+	out, _ := uiTmux("display-message", "-p", "-t", "ui:0", "#{e|<:#{window_width},90}")
 	return strings.TrimSpace(out) == "1"
 }
 
@@ -58,8 +59,8 @@ func runUI(focus string) error {
 			{"bind", "-n", "C-q", "select-pane", "-Z", "-t", ":.+"}, // one key that every phone keyboard can send
 			{"bind", "-n", "MouseDown1StatusLeft", "select-pane", "-Z", "-t", "ui:0.0"}, // phones: a tap is easier than Alt
 			{"bind", "-n", "MouseDown1Status", "select-pane", "-Z", "-t", "ui:0.0"},
-			{"bind", "-n", "M-S-Left", "resize-pane", "-t", "ui:0.0", "-L", "4"},
-			{"bind", "-n", "M-S-Right", "resize-pane", "-t", "ui:0.0", "-R", "4"},
+			{"bind", "-n", "M-S-Left", "if", "-F", "#{window_zoomed_flag}", "", "resize-pane -t ui:0.0 -L 4"}, // a resize would undo the zoom
+			{"bind", "-n", "M-S-Right", "if", "-F", "#{window_zoomed_flag}", "", "resize-pane -t ui:0.0 -R 4"},
 			{"split-window", "-hb", "-l", "38", "-t", "ui:0", self, "sidebar"},
 			{"set-hook", "-g", "client-attached", fitHook},
 			{"set-hook", "-g", "window-resized", fitHook},
@@ -263,10 +264,9 @@ func showInRight(id string) string {
 	attach := []string{"env", "-u", "TMUX", "tmux", "-L", socket, "attach", "-t", "=" + id}
 	if _, err := uiTmux(append([]string{"respawn-pane", "-k", "-t", "ui:0.1"}, attach...)...); err != nil {
 		// the right pane closes when its attach exits (Ctrl-b d, or the agent died): make it again
-		zoomed := uiZoomed() // a split undoes the zoom of a narrow screen
 		uiTmux(append([]string{"split-window", "-h", "-t", "ui:0.0"}, attach...)...)
 		uiTmux("resize-pane", "-t", "ui:0.0", "-x", "38")
-		if zoomed {
+		if uiNarrow() { // a split is never zoomed
 			uiTmux("resize-pane", "-Z", "-t", "ui:0.1")
 		}
 	}
@@ -335,7 +335,7 @@ func runSidebar() error {
 					}
 				case "n":
 					fmt.Print("\033[?25h" + mouseOff)
-					wide := !uiZoomed() // zoomed (narrow screen): the list already has the full width
+					wide := !uiNarrow() // on a narrow screen the list already has the full width, and a resize would undo the zoom
 					if wide {
 						uiTmux("resize-pane", "-t", "ui:0.0", "-x", "80") // room to type a path
 					}

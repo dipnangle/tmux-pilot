@@ -128,6 +128,14 @@ func TestShowInRightRemakesClosedPane(t *testing.T) {
 	if out, _ := uiTmux("list-panes", "-t", "ui:0"); strings.Count(out, "\n") != 2 {
 		t.Fatalf("right pane not remade:\n%s", out)
 	}
+
+	// on a phone the remade pane must come up full-screen, not as half of a split
+	uiTmux("kill-pane", "-t", "ui:0.1")
+	uiTmux("resize-window", "-t", "ui:0", "-x", "54", "-y", "25")
+	showInRight("a")
+	if out, _ := uiTmux("display-message", "-p", "-t", "ui:0", "#{window_zoomed_flag} #{pane_index}"); out != "1 1\n" {
+		t.Fatalf("narrow screen: zoom and pane = %q, want \"1 1\"", out)
+	}
 }
 
 func TestCompleteDir(t *testing.T) {
