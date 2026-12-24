@@ -6,6 +6,10 @@ A lightweight multi-agent manager: one ~3 MB Go binary, no dependencies besides 
 It includes an **MCP server**, so Claude Code (or any MCP client) can start other agents, give them
 tasks, wait for them and read their output, all by itself. You watch everything live and step in at any time.
 
+![The tmuxpilot UI: agents and their status on the left, the selected agent live on the right](docs/screenshot.png)
+
+*Every agent on the left, sub-agents under the one that started them; the selected agent live on the right. (Demo repos and sample agent output.)*
+
 - One tmux session per agent, on a private tmux server (`tmux -L tmuxpilot`)
 - Live board of every agent and its status: `working`, `waiting` (needs a human), `idle`, `exited`
 - Optional **git worktree + branch per task** (`tp/<name>`). Nothing is ever merged for you: you review
